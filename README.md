@@ -30,7 +30,10 @@ A service account can't reach a personal Gmail account, so this uses OAuth as yo
    `config/token.json`.
 
 Both files are git-ignored. Scopes requested: `gmail.settings.basic` (filters) and
-`gmail.labels` (create labels). The tool cannot read your mail.
+`gmail.modify` (read mail; change labels, archive, trash; it cannot permanently delete).
+If you logged in with an older version, the tool notices the missing permission and asks you
+to sign in again. The consent screen may call `gmail.modify` a "restricted" scope; that is
+expected for your own test app.
 
 ## Usage
 
@@ -40,6 +43,8 @@ python -m email_filters diff                       # what would push change?
 python -m email_filters push                       # dry run (default)
 python -m email_filters push --apply               # create missing filters/labels
 python -m email_filters push --apply --prune       # ...and delete filters not in the file
+python -m email_filters push --backfill            # dry run + count inbox mail new rules would hit
+python -m email_filters push --apply --backfill    # ...and apply new rules to that mail too
 ```
 
 Typical flow: `pull` once to import what you have (or copy the example file), then edit
@@ -49,13 +54,33 @@ the YAML and `diff` / `push --apply`. Back the file up yourself if you want hist
 - Gmail filters can't be edited in place, so changing a filter is a create + delete. New
   filters are created before old ones are removed.
 - Missing labels are created automatically. Nested labels use `Parent/Child`.
-- `pull` regenerates the file, so YAML comments are not preserved.
+- `pull` refuses to overwrite an existing `filters.yaml` unless you pass `--force`.
+- Gmail filters only act on *new* mail. `--backfill` also applies each newly created filter
+  to matching mail already in the inbox (never to old rules, so mail you moved back stays).
+
+## Triage queue
+
+Label unwanted mail **Create Filter**, and mail that filters wrongly swallowed
+**Bring Back In**. Then ask Claude (see `CLAUDE.md`) to process the queue, or run the steps:
+
+```powershell
+python -m email_filters queue                    # snapshot to queue/queue.json (git-ignored)
+# ...review and edit filters/filters.yaml, then push --apply --backfill...
+python -m email_filters resolve                  # dry run
+python -m email_filters resolve --apply          # remove the queue labels, delete the snapshot
+python -m email_filters resolve --apply --restore   # also move Bring Back In mail to the inbox
+```
+
+`queue` reads up to 50 messages per label per batch (`--limit`), with body text shortened
+(`--body-chars`), and records which existing filters already match each message.
+`queue/` contains email contents, so it is git-ignored and `resolve --apply` deletes it.
 
 ## Format
 
 ```yaml
 filters:
-  - criteria:
+  - name: Newsletters                   # optional name / note: ignored by Gmail and diff
+    criteria:
       from: newsletter@example.com      # from, to, subject, query, negated_query,
       has_attachment: true              # has_attachment, exclude_chats,
     actions:                            # size + size_comparison (larger|smaller)

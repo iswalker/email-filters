@@ -1,12 +1,14 @@
-"""Command line: pull / diff / push."""
+"""Command line: pull / diff / push (filters) and queue / resolve (triage)."""
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import yaml
+from googleapiclient.errors import HttpError
 
-from . import gmail
+from . import gmail, workflow
 from .model import (
     SpecError,
     api_to_spec,
@@ -18,11 +20,13 @@ from .model import (
     spec_to_api,
 )
 
-FILTERS_FILE = Path(__file__).resolve().parent.parent / "filters" / "filters.yaml"
+ROOT = Path(__file__).resolve().parent.parent
+FILTERS_FILE = ROOT / "filters" / "filters.yaml"
+QUEUE_FILE = ROOT / "queue" / "queue.json"
 
 HEADER = (
     "# Gmail filters. Edit, then run: python -m email_filters diff / push\n"
-    "# Note: `pull` rewrites this file, so YAML comments are not preserved.\n"
+    "# `name` and `note` are optional annotations (ignored by Gmail and by diff).\n"
 )
 
 
@@ -64,6 +68,11 @@ def fetch_live(svc):
 
 
 def cmd_pull(args) -> int:
+    if FILTERS_FILE.exists() and not args.force:
+        raise SystemExit(
+            f"{FILTERS_FILE} already exists; pull would overwrite it (including any "
+            "names/notes you added). Use --force to overwrite."
+        )
     svc = gmail.get_service()
     _, live = fetch_live(svc)
     save_specs([s for _, s in live])
@@ -100,6 +109,7 @@ def cmd_push(args) -> int:
                 print("  ? " + describe(s))
         to_delete = []
     print_plan(to_create, to_delete, unchanged)
+    backfill = workflow.plan_backfill(svc, to_create) if args.backfill else []
     if not args.apply:
         print("Dry run. Re-run with --apply to make these changes.")
         return 0
@@ -112,23 +122,85 @@ def cmd_push(args) -> int:
         name_to_id[name] = gmail.create_label(svc, name)["id"]
         print(f"created label {name!r}")
 
-    # Create first, then delete, so mail is never briefly unfiltered.
+    # Create first, then delete, so mail is never briefly unfiltered. If Gmail rejects a
+    # filter we stop before deleting anything; fixing it and re-running is safe.
     for s in to_create:
-        gmail.create_filter(svc, spec_to_api(s, name_to_id))
+        try:
+            gmail.create_filter(svc, spec_to_api(s, name_to_id))
+        except HttpError as e:
+            raise SystemExit(f"Gmail rejected this filter, nothing was deleted:\n  "
+                             f"{describe(s)}\n{e}")
     for fid, _ in to_delete:
         gmail.delete_filter(svc, fid)
+    workflow.run_backfill(svc, backfill, name_to_id)
     print("Done.")
+    return 0
+
+
+def cmd_queue(args) -> int:
+    svc = gmail.get_service()
+    names = {"create": args.create_label, "bring_back": args.bring_back_label}
+    snap = workflow.build_queue(svc, names, limit=args.limit, body_chars=args.body_chars)
+    out = Path(args.out) if args.out else QUEUE_FILE
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(snap, indent=2, ensure_ascii=False), encoding="utf-8")
+    by_kind = {k: sum(k in m["queues"] for m in snap["messages"]) for k in snap["queue_labels"]}
+    print(f"Wrote {len(snap['messages'])} message(s) to {out}")
+    for kind, name in snap["queue_labels"].items():
+        more = snap["remaining_after_this_batch"][kind]
+        print(f"  {name!r}: {by_kind[kind]} in this batch, {more} more waiting")
+    for err in snap["filter_errors"]:
+        print(f"  could not test filter: {err}")
+    return 0
+
+
+def cmd_resolve(args) -> int:
+    path = Path(args.snapshot) if args.snapshot else QUEUE_FILE
+    if not path.exists():
+        raise SystemExit(f"{path} not found; run `queue` first.")
+    snap = json.loads(path.read_text(encoding="utf-8"))
+    svc = gmail.get_service()
+    workflow.resolve_queue(svc, snap, apply=args.apply, restore=args.restore)
+    if args.apply:
+        path.unlink()
+        print(f"Removed {path}")
+    else:
+        print("Dry run. Re-run with --apply to make these changes.")
     return 0
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="email_filters", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("pull", help="overwrite filters/filters.yaml with the live Gmail filters")
+
+    pull = sub.add_parser("pull", help="write the live Gmail filters to filters/filters.yaml")
+    pull.add_argument("--force", action="store_true", help="overwrite an existing file")
+
     sub.add_parser("diff", help="show what push would change")
+
     push = sub.add_parser("push", help="apply filters/filters.yaml to Gmail (dry run by default)")
     push.add_argument("--apply", action="store_true", help="actually make the changes")
     push.add_argument("--prune", action="store_true",
                       help="also delete live filters that are not in the file")
+    push.add_argument("--backfill", action="store_true",
+                      help="also apply each NEW filter to matching mail already in the inbox")
+
+    queue = sub.add_parser("queue", help="snapshot the 'Create Filter' / 'Bring Back In' mail")
+    queue.add_argument("--limit", type=int, default=workflow.DEFAULT_LIMIT,
+                       help="max messages per label per batch (default %(default)s)")
+    queue.add_argument("--body-chars", type=int, default=workflow.DEFAULT_BODY_CHARS,
+                       help="max body characters kept per message (default %(default)s)")
+    queue.add_argument("--out", help=f"snapshot path (default {QUEUE_FILE})")
+    queue.add_argument("--create-label", default=workflow.QUEUE_LABELS["create"])
+    queue.add_argument("--bring-back-label", default=workflow.QUEUE_LABELS["bring_back"])
+
+    resolve = sub.add_parser("resolve", help="remove the queue labels from the snapshot's mail")
+    resolve.add_argument("--snapshot", help=f"snapshot path (default {QUEUE_FILE})")
+    resolve.add_argument("--apply", action="store_true", help="actually make the changes")
+    resolve.add_argument("--restore", action="store_true",
+                         help="also move 'Bring Back In' mail back to the inbox")
+
     args = p.parse_args(argv)
-    return {"pull": cmd_pull, "diff": cmd_diff, "push": cmd_push}[args.cmd](args)
+    handler = {"pull": cmd_pull, "diff": cmd_diff, "push": cmd_push,
+               "queue": cmd_queue, "resolve": cmd_resolve}[args.cmd]
+    return handler(args)

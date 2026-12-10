@@ -37,6 +37,8 @@ FLAG_ACTIONS = {
     "always_important": ("addLabelIds", "IMPORTANT"),
 }
 ACTION_KEYS = set(FLAG_ACTIONS) | {"labels", "remove_labels", "forward"}
+# `name` / `note` are free-form annotations; they are ignored when comparing filters.
+TOP_KEYS = {"criteria", "actions", "name", "note"}
 
 
 class SpecError(ValueError):
@@ -45,6 +47,9 @@ class SpecError(ValueError):
 
 def normalize(spec: dict) -> dict:
     """Canonical form: strip whitespace, drop empty/false values, sort label lists."""
+    extra = set(spec) - TOP_KEYS
+    if extra:
+        raise SpecError(f"unknown filter key(s): {sorted(extra)}")
     criteria = {}
     for key, value in (spec.get("criteria") or {}).items():
         if key not in CRITERIA_KEYS:
@@ -87,12 +92,16 @@ def key_of(spec: dict) -> str:
 
 
 def order_spec(spec: dict) -> dict:
-    """Normalized spec with keys in a stable, readable order (for YAML output)."""
+    """Normalized spec with keys in a stable, readable order (for YAML output).
+
+    Keeps the optional `name` / `note` annotations (first), which `normalize` drops.
+    """
+    meta = {k: str(spec[k]).strip() for k in ("name", "note") if str(spec.get(k) or "").strip()}
     spec = normalize(spec)
     criteria = {k: spec["criteria"][k] for k in CRITERIA_KEYS if k in spec["criteria"]}
     order = ["labels", "remove_labels", *FLAG_ACTIONS, "forward"]
     actions = {k: spec["actions"][k] for k in order if k in spec["actions"]}
-    return {"criteria": criteria, "actions": actions}
+    return {**meta, "criteria": criteria, "actions": actions}
 
 
 def api_to_spec(api_filter: dict, id_to_name: dict[str, str]) -> dict:

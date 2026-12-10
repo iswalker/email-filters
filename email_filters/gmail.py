@@ -1,6 +1,7 @@
-"""Thin Gmail API layer (OAuth + filters + labels)."""
+"""Thin Gmail API layer (OAuth, filters, labels, messages)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -8,8 +9,17 @@ CREDENTIALS = ROOT / "config" / "credentials.json"  # OAuth client (Desktop app)
 TOKEN = ROOT / "config" / "token.json"  # created on first login
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.settings.basic",  # filters
-    "https://www.googleapis.com/auth/gmail.labels",  # create labels
+    # Read mail, change labels / archive / trash. Cannot permanently delete.
+    "https://www.googleapis.com/auth/gmail.modify",
 ]
+
+
+def _token_has_scopes() -> bool:
+    try:
+        granted = set(json.loads(TOKEN.read_text(encoding="utf-8")).get("scopes") or [])
+    except (OSError, ValueError):
+        return False
+    return set(SCOPES) <= granted
 
 
 def get_service():
@@ -21,7 +31,10 @@ def get_service():
 
     creds = None
     if TOKEN.exists():
-        creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
+        if _token_has_scopes():
+            creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
+        else:
+            print("Saved login lacks the permissions this version needs; signing in again.")
     if creds and not creds.valid and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
@@ -39,6 +52,8 @@ def get_service():
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
+# --- labels -----------------------------------------------------------------
+
 def list_labels(svc) -> list[dict]:
     return svc.users().labels().list(userId="me").execute().get("labels", [])
 
@@ -52,6 +67,8 @@ def create_label(svc, name: str) -> dict:
     return svc.users().labels().create(userId="me", body=body).execute()
 
 
+# --- filters ----------------------------------------------------------------
+
 def list_filters(svc) -> list[dict]:
     res = svc.users().settings().filters().list(userId="me").execute()
     return res.get("filter", [])
@@ -63,3 +80,36 @@ def create_filter(svc, body: dict) -> dict:
 
 def delete_filter(svc, filter_id: str) -> None:
     svc.users().settings().filters().delete(userId="me", id=filter_id).execute()
+
+
+# --- messages ---------------------------------------------------------------
+
+def list_message_ids(svc, *, label_ids=None, q=None, include_spam_trash=False) -> list[str]:
+    """All message ids matching the label ids (AND) and Gmail search query `q`."""
+    ids: list[str] = []
+    page_token = None
+    while True:
+        kwargs = {"userId": "me", "maxResults": 500, "includeSpamTrash": include_spam_trash}
+        if label_ids:
+            kwargs["labelIds"] = list(label_ids)
+        if q:
+            kwargs["q"] = q
+        if page_token:
+            kwargs["pageToken"] = page_token
+        res = svc.users().messages().list(**kwargs).execute()
+        ids += [m["id"] for m in res.get("messages", [])]
+        page_token = res.get("nextPageToken")
+        if not page_token:
+            return ids
+
+
+def get_message(svc, message_id: str, fmt: str = "full") -> dict:
+    return svc.users().messages().get(userId="me", id=message_id, format=fmt).execute()
+
+
+def batch_modify(svc, ids: list[str], add: list[str], remove: list[str]) -> None:
+    if not ids or not (add or remove):
+        return
+    for i in range(0, len(ids), 1000):
+        body = {"ids": ids[i : i + 1000], "addLabelIds": add, "removeLabelIds": remove}
+        svc.users().messages().batchModify(userId="me", body=body).execute()
