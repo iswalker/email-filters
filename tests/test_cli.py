@@ -187,6 +187,16 @@ def test_resolve_restore_moves_bring_back_mail_to_inbox(env):
     assert (["m3"], ["INBOX"], ["Label_9", "TRASH", "SPAM"]) in fake.modified
 
 
+def test_restore_does_not_move_sent_mail_to_inbox(env):
+    fake, _ = env
+    seed_queue(fake)
+    fake.msgs["m4"] = make_msg("m4", "Me <me@x.com>", "Fwd: receipt", "forwarded body here ok", ["SENT", "Label_9"])
+    cli.main(["queue"])
+    cli.main(["resolve", "--apply", "--restore"])
+    assert (["m4"], [], ["Label_9"]) in fake.modified
+    assert (["m3"], ["INBOX"], ["Label_9", "TRASH", "SPAM"]) in fake.modified
+
+
 def test_push_backfill_dry_run_then_apply(env, capsys):
     fake, path = env
     seed_queue(fake)

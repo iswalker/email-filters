@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import yaml
@@ -170,6 +171,10 @@ def cmd_resolve(args) -> int:
 
 
 def main(argv=None) -> int:
+    # Subjects can contain emoji etc.; never crash on a legacy Windows console encoding.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     p = argparse.ArgumentParser(prog="email_filters", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
 

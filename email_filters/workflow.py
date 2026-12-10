@@ -79,15 +79,18 @@ def resolve_queue(svc, snapshot: dict, *, apply: bool, restore: bool) -> None:
         label_id = name_to_id.get(name)
         if not ids or not label_id:
             continue
-        add: list[str] = []
-        remove = [label_id]
-        note = ""
+        restorable: list[str] = []
         if restore and kind == "bring_back":
-            add, remove = ["INBOX"], [label_id, "TRASH", "SPAM"]
-            note = " and move back to the inbox"
-        print(f"{'' if apply else '[dry run] '}remove {name!r} from {len(ids)} message(s){note}")
-        if apply:
-            gmail.batch_modify(svc, ids, add, remove)
+            # Never move your own sent mail into the inbox.
+            restorable = [m["id"] for m in snapshot["messages"]
+                          if kind in m["queues"] and "SENT" not in m["labels"]]
+        plain = [i for i in ids if i not in restorable]
+        print(f"{'' if apply else '[dry run] '}remove {name!r} from {len(ids)} message(s)"
+              + (f"; move {len(restorable)} of them back to the inbox" if restorable else ""))
+        if apply and plain:
+            gmail.batch_modify(svc, plain, [], [label_id])
+        if apply and restorable:
+            gmail.batch_modify(svc, restorable, ["INBOX"], [label_id, "TRASH", "SPAM"])
 
 
 def plan_backfill(svc, specs: list[dict]) -> list[tuple[dict, list[str]]]:
