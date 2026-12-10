@@ -37,8 +37,9 @@ FLAG_ACTIONS = {
     "always_important": ("addLabelIds", "IMPORTANT"),
 }
 ACTION_KEYS = set(FLAG_ACTIONS) | {"labels", "remove_labels", "forward"}
-# `name` / `note` are free-form annotations; they are ignored when comparing filters.
-TOP_KEYS = {"criteria", "actions", "name", "note"}
+# `name` / `note` are free-form annotations and `backfill: false` opts a rule out of
+# `push --backfill`; none of them affect how filters are compared.
+TOP_KEYS = {"criteria", "actions", "name", "note", "backfill"}
 
 
 class SpecError(ValueError):
@@ -97,6 +98,8 @@ def order_spec(spec: dict) -> dict:
     Keeps the optional `name` / `note` annotations (first), which `normalize` drops.
     """
     meta = {k: str(spec[k]).strip() for k in ("name", "note") if str(spec.get(k) or "").strip()}
+    if spec.get("backfill") is False:
+        meta["backfill"] = False
     spec = normalize(spec)
     criteria = {k: spec["criteria"][k] for k in CRITERIA_KEYS if k in spec["criteria"]}
     order = ["labels", "remove_labels", *FLAG_ACTIONS, "forward"]

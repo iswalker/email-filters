@@ -75,11 +75,20 @@ def _collect(part: dict, found: dict[str, list[str]]) -> None:
         _collect(child, found)
 
 
+HTML_START_RE = re.compile(r"\s*(<\?xml|<!doctype|<html|<head|<body|<table|<div)", re.I)
+
+
 def extract_body(payload: dict, limit: int) -> str:
-    """Readable body text: the plain part if it has real content, else the HTML part."""
+    """Readable body text: the plain part if it has real content, else the HTML part.
+
+    Some senders put HTML source in a part labelled text/plain; that is converted too.
+    """
     found: dict[str, list[str]] = {}
     _collect(payload, found)
-    plain = tidy("\n".join(found.get("text/plain", [])), 10**9)
+    raw_plain = "\n".join(found.get("text/plain", []))
+    if HTML_START_RE.match(raw_plain):
+        raw_plain = html_to_text(raw_plain)
+    plain = tidy(raw_plain, 10**9)
     if len(plain) >= 40 or "text/html" not in found:
         return tidy(plain, limit)
     return tidy(html_to_text("\n".join(found["text/html"])), limit)

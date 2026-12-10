@@ -80,3 +80,10 @@ def test_modification_trash_also_leaves_inbox():
     assert modification({"addLabelIds": ["TRASH"]}) == (["TRASH"], ["INBOX"])
     assert modification({"addLabelIds": ["Label_1"], "removeLabelIds": ["INBOX"]}) == (
         ["Label_1"], ["INBOX"])
+
+
+def test_extract_body_converts_html_mislabelled_as_plain_text():
+    html = ('<?xml version="1.0"?><!DOCTYPE html><html><head><title>t</title><style>p{}</style></head>'
+            "<body><p>Your order has been executed.</p><p>Shares: 3</p></body></html>")
+    payload = {"mimeType": "text/plain", "body": {"data": b64(html)}}
+    assert extract_body(payload, 1000).split() == ["Your", "order", "has", "been", "executed.", "Shares:", "3"]

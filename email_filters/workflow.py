@@ -99,6 +99,9 @@ def plan_backfill(svc, specs: list[dict]) -> list[tuple[dict, list[str]]]:
     for spec in specs:
         if not set(spec["actions"]) - {"forward"}:
             continue  # nothing to apply to existing mail
+        if spec.get("backfill") is False:
+            print(f"  (skipping backfill, backfill: false) {describe(spec)}")
+            continue
         ids = gmail.list_message_ids(svc, q="in:inbox " + criteria_to_query(spec["criteria"]))
         print(f"  backfill {len(ids)} inbox message(s) for: {describe(spec)}")
         if spec["actions"].get("trash"):

@@ -236,3 +236,14 @@ def test_name_and_note_are_kept_but_do_not_affect_diff(env, capsys):
     assert [s["name"] for s in cli.load_specs()] == ["Digests"]
     cli.main(["push"])
     assert "0 to create, 0 to delete, 1 unchanged" in capsys.readouterr().out
+
+
+def test_backfill_false_opts_a_rule_out(env, capsys):
+    fake, path = env
+    seed_queue(fake)
+    fake.q_results["in:inbox from:(news@x.com)"] = ["m1"]
+    write(path, "filters:\n  - backfill: false\n    criteria: {from: news@x.com}\n    actions: {archive: true}\n")
+    cli.main(["push", "--apply", "--backfill"])
+    assert "skipping backfill" in capsys.readouterr().out
+    assert fake.modified == []
+    assert len(fake.filters) == 2  # the filter itself is still created
