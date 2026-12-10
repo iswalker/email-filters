@@ -1,0 +1,8 @@
+# Gmail filters. Edit, then run: python -m email_filters diff / push
+# Note: `pull` rewrites this file, so YAML comments are not preserved.
+filters:
+- criteria:
+    from: stale@x.com
+  actions:
+    labels:
+    - Old
