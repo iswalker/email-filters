@@ -1,0 +1,14 @@
+# Example Gmail filters. Copy to filters.yaml (git-ignored) and edit, or run
+# `python -m email_filters pull` to generate filters.yaml from your live Gmail filters.
+filters:
+  - criteria:
+      from: newsletter@example.com
+    actions:
+      labels: [Newsletters]
+      archive: true
+      mark_read: true
+  - criteria:
+      subject: "Your receipt"
+      has_attachment: true
+    actions:
+      labels: [Receipts]

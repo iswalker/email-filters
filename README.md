@@ -1,7 +1,11 @@
 # Email Filters
 
-Gmail filters as code. Your filters live in [`filters/filters.yaml`](filters/filters.yaml);
-a small CLI compares that file with your live Gmail filters and applies the difference.
+Gmail filters as code. Your filters live in `filters/filters.yaml`; a small CLI compares
+that file with your live Gmail filters and applies the difference.
+
+`filters/filters.yaml` is **personal and git-ignored**, like `config/credentials.json`: each
+user keeps their own rules locally. [`filters/filters.example.yaml`](filters/filters.example.yaml)
+shows the format.
 
 ## Setup
 
@@ -38,8 +42,8 @@ python -m email_filters push --apply               # create missing filters/labe
 python -m email_filters push --apply --prune       # ...and delete filters not in the file
 ```
 
-Typical flow: `pull` once to import what you have, commit it, then edit the YAML and
-`diff` / `push --apply`.
+Typical flow: `pull` once to import what you have (or copy the example file), then edit
+the YAML and `diff` / `push --apply`. Back the file up yourself if you want history.
 
 - `push` never deletes anything unless you pass `--prune`.
 - Gmail filters can't be edited in place, so changing a filter is a create + delete. New

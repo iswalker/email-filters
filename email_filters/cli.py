@@ -28,6 +28,12 @@ HEADER = (
 
 def load_specs(path: Path | None = None) -> list[dict]:
     path = path or FILTERS_FILE
+    if not path.exists():
+        raise SystemExit(
+            f"{path} not found. It is personal and git-ignored: run "
+            "`python -m email_filters pull` to create it from your live filters, "
+            "or copy filters/filters.example.yaml."
+        )
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict) or not isinstance(data.get("filters", []), list):
         raise SystemExit(f"{path}: expected a top-level 'filters:' list")
