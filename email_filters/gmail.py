@@ -14,6 +14,11 @@ SCOPES = [
 ]
 
 
+# Gmail rate-limits per user per minute. The client library retries 403 rateLimitExceeded,
+# 429 and 5xx with exponential backoff (up to ~a minute per wait at the high end).
+RETRIES = 8
+
+
 def _token_has_scopes() -> bool:
     try:
         granted = set(json.loads(TOKEN.read_text(encoding="utf-8")).get("scopes") or [])
@@ -55,7 +60,7 @@ def get_service():
 # --- labels -----------------------------------------------------------------
 
 def list_labels(svc) -> list[dict]:
-    return svc.users().labels().list(userId="me").execute().get("labels", [])
+    return svc.users().labels().list(userId="me").execute(num_retries=RETRIES).get("labels", [])
 
 
 def create_label(svc, name: str) -> dict:
@@ -64,22 +69,22 @@ def create_label(svc, name: str) -> dict:
         "labelListVisibility": "labelShow",
         "messageListVisibility": "show",
     }
-    return svc.users().labels().create(userId="me", body=body).execute()
+    return svc.users().labels().create(userId="me", body=body).execute(num_retries=RETRIES)
 
 
 # --- filters ----------------------------------------------------------------
 
 def list_filters(svc) -> list[dict]:
-    res = svc.users().settings().filters().list(userId="me").execute()
+    res = svc.users().settings().filters().list(userId="me").execute(num_retries=RETRIES)
     return res.get("filter", [])
 
 
 def create_filter(svc, body: dict) -> dict:
-    return svc.users().settings().filters().create(userId="me", body=body).execute()
+    return svc.users().settings().filters().create(userId="me", body=body).execute(num_retries=RETRIES)
 
 
 def delete_filter(svc, filter_id: str) -> None:
-    svc.users().settings().filters().delete(userId="me", id=filter_id).execute()
+    svc.users().settings().filters().delete(userId="me", id=filter_id).execute(num_retries=RETRIES)
 
 
 # --- messages ---------------------------------------------------------------
@@ -96,7 +101,7 @@ def list_message_ids(svc, *, label_ids=None, q=None, include_spam_trash=False) -
             kwargs["q"] = q
         if page_token:
             kwargs["pageToken"] = page_token
-        res = svc.users().messages().list(**kwargs).execute()
+        res = svc.users().messages().list(**kwargs).execute(num_retries=RETRIES)
         ids += [m["id"] for m in res.get("messages", [])]
         page_token = res.get("nextPageToken")
         if not page_token:
@@ -104,7 +109,7 @@ def list_message_ids(svc, *, label_ids=None, q=None, include_spam_trash=False) -
 
 
 def get_message(svc, message_id: str, fmt: str = "full") -> dict:
-    return svc.users().messages().get(userId="me", id=message_id, format=fmt).execute()
+    return svc.users().messages().get(userId="me", id=message_id, format=fmt).execute(num_retries=RETRIES)
 
 
 def batch_modify(svc, ids: list[str], add: list[str], remove: list[str]) -> None:
@@ -112,4 +117,4 @@ def batch_modify(svc, ids: list[str], add: list[str], remove: list[str]) -> None
         return
     for i in range(0, len(ids), 1000):
         body = {"ids": ids[i : i + 1000], "addLabelIds": add, "removeLabelIds": remove}
-        svc.users().messages().batchModify(userId="me", body=body).execute()
+        svc.users().messages().batchModify(userId="me", body=body).execute(num_retries=RETRIES)

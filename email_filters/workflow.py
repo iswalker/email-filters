@@ -35,6 +35,7 @@ def build_queue(svc, queue_labels=None, *, limit=DEFAULT_LIMIT, body_chars=DEFAU
     for kind, label_id in queue_ids.items():
         ids = gmail.list_message_ids(svc, label_ids=[label_id], include_spam_trash=True)
         remaining[kind] = max(0, len(ids) - limit)
+        print(f"{queue_labels[kind]!r}: {len(ids)} message(s); reading up to {limit}...")
         for mid in ids[:limit]:
             if mid not in messages:
                 summary = summarize_message(gmail.get_message(svc, mid), id_to_name, body_chars)
@@ -44,7 +45,10 @@ def build_queue(svc, queue_labels=None, *, limit=DEFAULT_LIMIT, body_chars=DEFAU
 
     filter_errors: list[str] = []
     if messages:
-        for api_filter in gmail.list_filters(svc):
+        api_filters = gmail.list_filters(svc)
+        print(f"Checking which of your {len(api_filters)} filters already match "
+              f"these {len(messages)} message(s)...")
+        for api_filter in api_filters:
             spec = api_to_spec(api_filter, id_to_name)
             query = criteria_to_query(spec["criteria"])
             hits: set[str] = set()
