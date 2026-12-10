@@ -1,0 +1,17 @@
+# Secrets / credentials
+config/.env
+config/*.json
+credentials.json
+token.json
+client_secret*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
