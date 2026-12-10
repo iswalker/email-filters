@@ -9,7 +9,8 @@ from . import gmail
 from .model import api_to_spec, describe, spec_to_api
 from .triage import criteria_to_query, header, modification, summarize_message
 
-QUEUE_LABELS = {"create": "Create Filter", "bring_back": "Bring Back In"}
+# Nested Gmail labels are addressed by their full path, e.g. "Action/Create Filter".
+QUEUE_LABELS = {"create": "Action/Create Filter", "bring_back": "Action/Bring Back In"}
 DEFAULT_LIMIT = 50  # messages per queue per batch, to keep each review manageable
 DEFAULT_BODY_CHARS = 3000
 
@@ -26,7 +27,9 @@ def build_queue(svc, queue_labels=None, *, limit=DEFAULT_LIMIT, body_chars=DEFAU
         if name in name_to_id:
             queue_ids[kind] = name_to_id[name]
         else:
-            print(f"warning: label {name!r} does not exist yet; skipping it")
+            similar = sorted(n for n in name_to_id if n.split("/")[-1] == name.split("/")[-1])
+            hint = f" (did you mean {similar}? pass --create-label / --bring-back-label)" if similar else ""
+            print(f"warning: label {name!r} does not exist; skipping it{hint}")
     if not queue_ids:
         raise SystemExit("None of the queue labels exist in Gmail; create them first.")
 

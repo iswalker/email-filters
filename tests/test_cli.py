@@ -61,8 +61,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "QUEUE_FILE", tmp_path / "queue" / "queue.json")
     fake = FakeGmail(
         labels=[{"id": "INBOX", "name": "INBOX"}, {"id": "Label_1", "name": "Old"},
-                {"id": "Label_8", "name": "Create Filter"},
-                {"id": "Label_9", "name": "Bring Back In"}],
+                {"id": "Label_8", "name": "Action/Create Filter"},
+                {"id": "Label_9", "name": "Action/Bring Back In"}],
         filters=[{"id": "live1", "criteria": {"from": "stale@x.com"},
                   "action": {"addLabelIds": ["Label_1"]}}],
     )
@@ -150,7 +150,7 @@ def test_queue_snapshot_includes_bodies_queues_and_matching_filters(env):
     assert cli.main(["queue"]) == 0
     snap = json.loads(cli.QUEUE_FILE.read_text(encoding="utf-8"))
     by_id = {m["id"]: m for m in snap["messages"]}
-    assert snap["queue_labels"] == {"create": "Create Filter", "bring_back": "Bring Back In"}
+    assert snap["queue_labels"] == {"create": "Action/Create Filter", "bring_back": "Action/Bring Back In"}
     assert by_id["m1"]["queues"] == ["create"]
     assert by_id["m3"]["queues"] == ["bring_back"]
     assert by_id["m2"]["body"].startswith("You updated your autoship date.")
@@ -247,3 +247,11 @@ def test_backfill_false_opts_a_rule_out(env, capsys):
     assert "skipping backfill" in capsys.readouterr().out
     assert fake.modified == []
     assert len(fake.filters) == 2  # the filter itself is still created
+
+
+def test_queue_warns_and_suggests_when_label_was_moved(env, capsys):
+    fake, _ = env
+    seed_queue(fake)
+    cli.main(["queue", "--create-label", "Create Filter"])  # old, un-nested name
+    out = capsys.readouterr().out
+    assert "'Create Filter' does not exist" in out and "Action/Create Filter" in out

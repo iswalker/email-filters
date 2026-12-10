@@ -10,8 +10,8 @@ write them into tracked files (examples, tests, docs must use made-up data).
 
 ## Triage workflow ("Create Filter" / "Bring Back In")
 
-The user labels unwanted mail `Create Filter`, and mail that filters wrongly swallowed
-`Bring Back In`. When asked to process the queue:
+The user labels unwanted mail `Action/Create Filter`, and mail that filters wrongly swallowed
+`Action/Bring Back In` (nested labels use their full path). When asked to process the queue:
 
 1. **Snapshot.** Run `python -m email_filters queue`, then read `queue/queue.json`. Each message
    has headers, body text and `matched_filters` (existing rules that already match it). Check

@@ -60,8 +60,9 @@ the YAML and `diff` / `push --apply`. Back the file up yourself if you want hist
 
 ## Triage queue
 
-Label unwanted mail **Create Filter**, and mail that filters wrongly swallowed
-**Bring Back In**. Then ask Claude (see `CLAUDE.md`) to process the queue, or run the steps:
+Label unwanted mail **Action/Create Filter**, and mail that filters wrongly swallowed
+**Action/Bring Back In** (both nested under an `Action` label; Gmail addresses a nested label by
+its full path, and `--create-label` / `--bring-back-label` override the names). Then ask Claude (see `CLAUDE.md`) to process the queue, or run the steps:
 
 ```powershell
 python -m email_filters queue                    # snapshot to queue/queue.json (git-ignored)
