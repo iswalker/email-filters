@@ -54,7 +54,9 @@ the YAML and `diff` / `push --apply`. Back the file up yourself if you want hist
 - Gmail filters can't be edited in place, so changing a filter is a create + delete. New
   filters are created before old ones are removed.
 - Missing labels are created automatically. Nested labels use `Parent/Child`.
-- `pull` refuses to overwrite an existing `filters.yaml` unless you pass `--force`.
+- `pull` refuses to overwrite an existing `filters.yaml` unless you pass `--force`. If filters
+  were changed in Gmail directly, `pull --merge` makes the file match Gmail while keeping the
+  `name` / `note` / `backfill` annotations of rules that still exist.
 - Gmail filters only act on *new* mail. `--backfill` also applies each newly created filter
   to matching mail already in the inbox (never to old rules, so mail you moved back stays).
 

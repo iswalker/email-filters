@@ -255,3 +255,21 @@ def test_queue_warns_and_suggests_when_label_was_moved(env, capsys):
     cli.main(["queue", "--create-label", "Create Filter"])  # old, un-nested name
     out = capsys.readouterr().out
     assert "'Create Filter' does not exist" in out and "Action/Create Filter" in out
+
+
+def test_pull_merge_adopts_live_but_keeps_annotations(env, capsys):
+    fake, path = env
+    fake.filters.append({"id": "live2", "criteria": {"from": "keep@x.com"},
+                         "action": {"removeLabelIds": ["INBOX"]}})
+    write(path, "filters:\n"
+                "  - name: Keeper\n    note: n\n    backfill: false\n"
+                "    criteria: {from: keep@x.com}\n    actions: {archive: true}\n"
+                "  - name: Gone from Gmail\n    criteria: {from: gone@x.com}\n    actions: {trash: true}\n")
+    cli.main(["pull", "--merge"])
+    specs = cli.load_specs()
+    assert [s.get("name") for s in specs] == ["Keeper", None]          # kept first, live-only appended
+    assert specs[0]["backfill"] is False and specs[1]["criteria"] == {"from": "stale@x.com"}
+    assert all("gone@x.com" not in str(s) for s in specs)
+    assert "1 kept with annotations, 1 removed" in capsys.readouterr().out
+    cli.main(["push"])
+    assert "0 to create, 0 to delete, 2 unchanged" in capsys.readouterr().out

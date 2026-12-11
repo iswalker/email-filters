@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -51,9 +52,11 @@ def load_specs(path: Path | None = None) -> list[dict]:
     return specs
 
 
-def save_specs(specs: list[dict], path: Path | None = None) -> None:
+def save_specs(specs: list[dict], path: Path | None = None, *, sort: bool = True) -> None:
     path = path or FILTERS_FILE
-    specs = sorted((order_spec(s) for s in specs), key=key_of)
+    specs = [order_spec(s) for s in specs]
+    if sort:
+        specs.sort(key=key_of)
     body = yaml.safe_dump(
         {"filters": specs}, sort_keys=False, allow_unicode=True, width=100
     )
@@ -68,11 +71,47 @@ def fetch_live(svc):
     return labels, live
 
 
+def merge_with_live(existing: list[dict], live: list[dict]) -> list[dict]:
+    """Make the list equal live Gmail, keeping the file's order and annotations.
+
+    Filters in both keep the file's version (with its name/note/backfill); filters only in
+    the file are dropped; filters only in Gmail are appended.
+    """
+    live_left = Counter(key_of(s) for s in live)
+    kept = []
+    for spec in existing:
+        k = key_of(spec)
+        if live_left[k] > 0:
+            live_left[k] -= 1
+            kept.append(spec)
+    represented = Counter(key_of(s) for s in kept)
+    added = []
+    for spec in live:
+        k = key_of(spec)
+        if represented[k] > 0:
+            represented[k] -= 1
+        else:
+            added.append(spec)
+    return kept + added
+
+
 def cmd_pull(args) -> int:
+    if args.merge and FILTERS_FILE.exists():
+        existing = load_specs()
+        svc = gmail.get_service()
+        _, live = fetch_live(svc)
+        merged = merge_with_live(existing, [s for _, s in live])
+        dropped = len(existing) - sum(1 for e in existing if key_of(e) in {key_of(m) for m in merged})
+        save_specs(merged, sort=False)
+        print(f"Merged: {len(merged)} filters in the file now match Gmail "
+              f"({len(existing) - dropped} kept with annotations, {dropped} removed "
+              f"because they are no longer in Gmail, {len(merged) - (len(existing) - dropped)} added).")
+        return 0
     if FILTERS_FILE.exists() and not args.force:
         raise SystemExit(
             f"{FILTERS_FILE} already exists; pull would overwrite it (including any "
-            "names/notes you added). Use --force to overwrite."
+            "names/notes you added). Use --merge to adopt Gmail's filters but keep your "
+            "annotations, or --force to overwrite."
         )
     svc = gmail.get_service()
     _, live = fetch_live(svc)
@@ -180,6 +219,8 @@ def main(argv=None) -> int:
 
     pull = sub.add_parser("pull", help="write the live Gmail filters to filters/filters.yaml")
     pull.add_argument("--force", action="store_true", help="overwrite an existing file")
+    pull.add_argument("--merge", action="store_true",
+                      help="make the file match Gmail but keep names/notes of rules that still exist")
 
     sub.add_parser("diff", help="show what push would change")
 
